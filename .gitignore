@@ -1,0 +1,6 @@
+﻿node_modules/
+.env
+*.log
+frontend/build/
+admin/dist/
+*pan card*
