@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useEffect } from 'react';
 import cross_icon from '../../assets/cross_icon.png'
 import all_product from '../../assets/all_product.js';
+import { API_BASE_URL } from '../../config';
 
 
 const ListProduct = () => {
@@ -11,7 +12,7 @@ const ListProduct = () => {
   const [allproducts,setAllproducts] = useState([]);
 
   const fetchInfo = async ()=>{
-    await fetch('http://localhost:4000/allproducts')
+    await fetch(`${API_BASE_URL}/allproducts`)
     .then((res)=>res.json())
     .then((data)=>{
        const combined = [...data, ...all_product];
@@ -23,7 +24,7 @@ useEffect(()=>{
 },[])
 
 const remove_product = async (id)=>{
-  await fetch('http://localhost:4000/removeproduct', {
+  await fetch(`${API_BASE_URL}/removeproduct`, {
     method:'POST',
     headers:{
       Accept:"application/json",

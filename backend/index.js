@@ -1,4 +1,4 @@
-const port = 4000;
+const port = process.env.PORT || 4000;
 const express = require("express");
 const app = express();
 const mongoose =  require("mongoose");
@@ -22,12 +22,18 @@ if (fs.existsSync(envPath)) {
     }
 }
 
+app.set("trust proxy", 1);
 app.use(express.json());
 app.use(cors());
 
+const jwtSecret = process.env.JWT_SECRET || "secret-ecom";
+const mongoUri =
+    process.env.MONGODB_URI ||
+    "mongodb+srv://himanipatel:himanipateldb123@cluster0.jpnvnyr.mongodb.net/stitchnoor";
+
 //Database Connectin with MongoDB
 mongoose
-    .connect("mongodb+srv://himanipatel:himanipateldb123@cluster0.jpnvnyr.mongodb.net/stitchnoor")
+    .connect(mongoUri)
     .then(() => console.log("Connected to MongoDB"))
     .catch((err) => console.warn("MongoDB connection warning:", err.message));
 
@@ -38,8 +44,11 @@ app.get("/",(req, res)=>{
 })
 
 //App storage Engine
+const uploadDir = path.join(__dirname, "upload", "images");
+fs.mkdirSync(uploadDir, { recursive: true });
+
 const storage = multer.diskStorage({
-    destination: './upload/images',
+    destination: uploadDir,
     filename:(req, file,cb)=>{
         return cb(null,`${file.fieldname}_${Date.now()}${path.extname(file.originalname)}`)
     }
@@ -48,12 +57,13 @@ const storage = multer.diskStorage({
 const upload = multer({storage:storage})
 
 // Creating Upload EndPoint for images
-app.use('/images', express.static('upload/images'))
+app.use('/images', express.static(uploadDir))
 
 app.post("/upload",upload.single('product'),(req,res)=>{
+    const baseUrl = process.env.BASE_URL || `${req.protocol}://${req.get("host")}`;
     res.json({
         success:1,
-        image_url:`http://localhost:${port}/images/${req.file.filename}`
+        image_url:`${baseUrl}/images/${req.file.filename}`
     })
 
 })
@@ -189,7 +199,7 @@ app.post('/signup',async(req,res)=>{
         }
     }
 
-    const token = jwt.sign(data,'secret-ecom');
+    const token = jwt.sign(data, jwtSecret);
     res.json({success:true,token})
 })
 
@@ -204,7 +214,7 @@ app.post('/login',async (req,res)=>{
                     id:user.id,
                 }
             }
-            const token =jwt.sign(data, 'secret-ecom');
+            const token =jwt.sign(data, jwtSecret);
             console.log("Token generated:", token);
             res.json({success:true,token});
         }
@@ -241,7 +251,7 @@ const fetchUser = async (req,res,next)=>{
         res.status(401).send({errors:"please autheticate using valid token"})
     }else{
         try{
-            const data = jwt.verify(token,'secret-ecom');
+            const data = jwt.verify(token, jwtSecret);
             req.user=data.user;
             next();
         }catch (error){

@@ -1,9 +1,8 @@
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ShopContext } from "../../Context/ShopContext";
+import { API_BASE_URL } from "../../config";
 import "./AiAssistant.css";
-
-const API_BASE_URL = "http://localhost:4000";
 
 const STARTER_PROMPTS = [
   "Suggest an outfit for a date night under ₹2,000",

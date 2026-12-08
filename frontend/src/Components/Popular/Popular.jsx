@@ -2,13 +2,14 @@ import React, { useState, useEffect } from 'react'
 import './Popular.css';
 import data_product from '../Assets/data';
 import Item from '../Item/Item';
+import { API_BASE_URL } from '../../config';
 
 
 const Popular = () => {
 
   const [popularProducts, setPopularProducts] = useState(data_product);
 useEffect(()=>{
-fetch('http://localhost:4000/popularinwomen')
+fetch(`${API_BASE_URL}/popularinwomen`)
 .then((response) => {
   if (!response.ok) throw new Error('Failed to load popular products');
   return response.json();

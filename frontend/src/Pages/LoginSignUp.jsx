@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import './CSS/LoginSignUp.css'
+import { API_BASE_URL } from '../config'
 
 const LoginSignUp = () => {
 
@@ -18,7 +19,7 @@ const LoginSignUp = () => {
     console.log("Login Function Execcuted",formData);
 
     let responseData;
-    await fetch('http://localhost:4000/login',{
+    await fetch(`${API_BASE_URL}/login`,{
       method:'POST',
       headers:{
         Accept:'application/form-data',
@@ -38,7 +39,7 @@ const LoginSignUp = () => {
   const signup = async ()=>{
     console.log("Signup Function Execcuted",formData);
      let responseData;
-    await fetch('http://localhost:4000/signup',{
+    await fetch(`${API_BASE_URL}/signup`,{
       method:'POST',
       headers:{
         Accept:'application/form-data',

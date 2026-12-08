@@ -2,13 +2,14 @@ import React, { useEffect, useState } from 'react'
 import './NewCollections.css'
 import Item from '../Item/Item'
 import local_new_collections from '../Assets/new_collections'
+import { API_BASE_URL } from '../../config'
 
 const NewCollections = () => {
 
 const [new_collections,setNew_collection] = useState(local_new_collections);
 
 useEffect(()=>{
-  fetch('http://localhost:4000/newcollection')
+  fetch(`${API_BASE_URL}/newcollection`)
   .then((response)=>{
     if (!response.ok) throw new Error('Failed to load new collections');
     return response.json();
