@@ -38,6 +38,10 @@ mongoose
     .catch((err) => console.warn("MongoDB connection warning:", err.message));
 
 //API creation
+const frontendBuildDir = path.join(__dirname, "..", "frontend", "build");
+if (fs.existsSync(frontendBuildDir)) {
+    app.use(express.static(frontendBuildDir));
+}
 
 app.get("/",(req, res)=>{
     res.send("Express App is Running")
@@ -323,6 +327,20 @@ app.post('/api/ai-assistant', async (req, res) => {
         });
     }
 });
+
+// Serve React SPA routes when frontend/build exists (single-service deployment)
+if (fs.existsSync(frontendBuildDir)) {
+    app.use((req, res, next) => {
+        if (
+            req.method !== "GET" ||
+            req.path.startsWith("/api/") ||
+            req.path.startsWith("/images/")
+        ) {
+            return next();
+        }
+        res.sendFile(path.join(frontendBuildDir, "index.html"));
+    });
+}
 
 app.listen(port,(error)=>{
     if(!error){
