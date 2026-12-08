@@ -1,4 +1,5 @@
-﻿node_modules/
+﻿# Dependencies, secrets, builds, and personal files
+node_modules/
 .env
 *.log
 frontend/build/
