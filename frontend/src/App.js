@@ -7,6 +7,7 @@ import ShopCategory from './Pages/ShopCategory';
 import Product from './Pages/Product';
 import LoginSignUp from './Pages/LoginSignUp';
 import Cart from './Pages/Cart';
+import Checkout from './Pages/Checkout';
 import AiAssistant from './Components/AiAssistant/AiAssistant';
 
 import banner_man from './Components/Assets/banner_man.png'
@@ -28,6 +29,7 @@ function App() {
         <Route path=':productId' element={<Product/>}/>
         </Route>
         <Route path='/cart' element={<Cart/>}/>
+        <Route path='/checkout' element={<Checkout/>}/>
         <Route path='/login' element={<LoginSignUp/>}/>
 
       </Routes>

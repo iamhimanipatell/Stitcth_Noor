@@ -1,25 +1,37 @@
 import React, { useContext, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import './CartItems.css';
 import { ShopContext } from '../../Context/ShopContext';
 import remove_icon from '../Assets/cart_cross_icon.png';
-import { COUPONS, calculateCartTotals } from './couponUtils';
-import CheckoutModal from './CheckoutModal';
+import { calculateCartTotals } from './couponUtils';
+import CouponSection from './CouponSection';
 
 const CartItems = () => {
-  const { all_product, cartItems, removeFromCart } = useContext(ShopContext);
+  const {
+    all_product,
+    cartItems,
+    removeFromCart,
+    appliedPromoCode = '',
+    setAppliedPromoCode,
+  } = useContext(ShopContext);
+  const navigate = useNavigate();
 
-  const [promoInput, setPromoInput] = useState('');
-  const [appliedCode, setAppliedCode] = useState('');
+  const [localPromo, setLocalPromo] = useState(appliedPromoCode);
+  const effectiveAppliedCode = setAppliedPromoCode ? appliedPromoCode : localPromo;
+  const updateAppliedCode = (code) => {
+    if (setAppliedPromoCode) setAppliedPromoCode(code);
+    setLocalPromo(code);
+  };
+
+  const [promoInput, setPromoInput] = useState(effectiveAppliedCode);
   const [attemptedCode, setAttemptedCode] = useState('');
   const [checkoutError, setCheckoutError] = useState('');
-  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
 
   const activeTotals = useMemo(
-    () => calculateCartTotals(all_product, cartItems, appliedCode),
-    [all_product, cartItems, appliedCode]
+    () => calculateCartTotals(all_product, cartItems, effectiveAppliedCode),
+    [all_product, cartItems, effectiveAppliedCode]
   );
 
-  // Evaluate attempted code if user submitted one that wasn't eligible yet
   const feedbackTotals = useMemo(() => {
     if (!attemptedCode) return activeTotals;
     return calculateCartTotals(all_product, cartItems, attemptedCode);
@@ -31,14 +43,14 @@ const CartItems = () => {
     setPromoInput(code);
 
     if (!code) {
-      setAppliedCode('');
+      updateAppliedCode('');
       setAttemptedCode('');
       return;
     }
 
     const preview = calculateCartTotals(all_product, cartItems, code);
     if (preview.appliedCoupon) {
-      setAppliedCode(code);
+      updateAppliedCode(code);
       setAttemptedCode('');
     } else {
       setAttemptedCode(code);
@@ -51,18 +63,19 @@ const CartItems = () => {
   };
 
   const handleRemoveCoupon = () => {
-    setAppliedCode('');
+    updateAppliedCode('');
     setAttemptedCode('');
     setPromoInput('');
   };
 
   const handleProceedToCheckout = () => {
     if (activeTotals.totalQuantity === 0) {
-      setCheckoutError('Your cart is empty. Add at least 1 item to proceed to payment.');
+      setCheckoutError('Your cart is empty. Add at least 1 item to proceed to checkout.');
       return;
     }
     setCheckoutError('');
-    setIsCheckoutOpen(true);
+    navigate('/checkout');
+    window.scrollTo?.(0, 0);
   };
 
   return (
@@ -85,11 +98,11 @@ const CartItems = () => {
                 <div className="cartitems-format">
                   <img src={e.image} alt={e.name} className='carticon-product-icon' />
                   <p>{e.name}</p>
-                  <p>₹{e.new_price}</p>
+                  <p>${e.new_price}</p>
                   <button type="button" className='cartitems-quantity'>
                     {cartItems[e.id]}
                   </button>
-                  <p>₹{e.new_price * cartItems[e.id]}</p>
+                  <p>${e.new_price * cartItems[e.id]}</p>
                   <img
                     src={remove_icon}
                     onClick={() => removeFromCart(e.id)}
@@ -111,7 +124,7 @@ const CartItems = () => {
           <div>
             <div className="cartitems-total-item">
               <p>Subtotal</p>
-              <p>₹{activeTotals.subtotal.toFixed(2)}</p>
+              <p>${activeTotals.subtotal.toFixed(2)}</p>
             </div>
             <hr />
             <div className="cartitems-total-item">
@@ -132,14 +145,14 @@ const CartItems = () => {
                       Remove
                     </button>
                   </p>
-                  <p>-₹{activeTotals.discount.toFixed(2)}</p>
+                  <p>-${activeTotals.discount.toFixed(2)}</p>
                 </div>
               </>
             )}
             <hr />
             <div className="cartitems-total-item">
               <h3>Total</h3>
-              <h3>₹{activeTotals.finalTotal.toFixed(2)}</h3>
+              <h3>${activeTotals.finalTotal.toFixed(2)}</h3>
             </div>
           </div>
           {checkoutError && <p className="cartitems-checkout-error">{checkoutError}</p>}
@@ -148,71 +161,18 @@ const CartItems = () => {
           </button>
         </div>
 
-        <div className="cartitems-promocode">
-          <p>If you have a promo code, enter it here</p>
-          <form className="cartitems-promobox" onSubmit={handlePromoSubmit}>
-            <input
-              type='text'
-              value={promoInput}
-              onChange={(e) => setPromoInput(e.target.value)}
-              placeholder='Enter promo code (e.g. BUY2FOR99)'
-              aria-label='Promo code'
-            />
-            <button type="submit">Submit</button>
-          </form>
-
-          {activeTotals.appliedCoupon && !feedbackTotals.couponError && (
-            <p className="cartitems-coupon-success">
-              Coupon <strong>{activeTotals.appliedCoupon.code}</strong> applied! You saved ₹
-              {activeTotals.discount.toFixed(2)}.
-            </p>
-          )}
-
-          {feedbackTotals.couponError && (
-            <p className="cartitems-coupon-error">{feedbackTotals.couponError}</p>
-          )}
-
-          <div className="cartitems-offers">
-            <p className="cartitems-offers-title">Available Bundle Offers</p>
-            <div className="cartitems-offers-list">
-              {Object.values(COUPONS).map((coupon) => {
-                const isApplied = activeTotals.appliedCoupon?.code === coupon.code;
-                return (
-                  <div
-                    key={coupon.code}
-                    className={`cartitems-offer-card ${isApplied ? 'is-applied' : ''}`}
-                  >
-                    <div className="cartitems-offer-info">
-                      <span className="cartitems-offer-code">{coupon.code}</span>
-                      <strong>{coupon.title}</strong>
-                      <small>{coupon.description}</small>
-                    </div>
-                    <button
-                      type="button"
-                      className="cartitems-offer-btn"
-                      onClick={() =>
-                        isApplied ? handleRemoveCoupon() : applyPromoCode(coupon.code)
-                      }
-                    >
-                      {isApplied ? 'Applied ✓' : 'Apply'}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+        <CouponSection
+          promoInput={promoInput}
+          onPromoInputChange={setPromoInput}
+          onSubmitPromo={handlePromoSubmit}
+          onApplyCoupon={applyPromoCode}
+          onRemoveCoupon={handleRemoveCoupon}
+          appliedCoupon={activeTotals.appliedCoupon}
+          discount={activeTotals.discount}
+          couponError={feedbackTotals.couponError}
+          totalQuantity={activeTotals.totalQuantity}
+        />
       </div>
-
-      <CheckoutModal
-        isOpen={isCheckoutOpen}
-        onClose={() => setIsCheckoutOpen(false)}
-        items={activeTotals.items}
-        subtotal={activeTotals.subtotal}
-        appliedCoupon={activeTotals.appliedCoupon}
-        discount={activeTotals.discount}
-        finalTotal={activeTotals.finalTotal}
-      />
     </div>
   );
 };

@@ -1,25 +1,25 @@
 /**
- * Available bundle promo coupons tailored to STITCH NOOR product pricing.
+ * Bundle promo coupons for STITCH NOOR checkout.
  */
 export const COUPONS = {
-  BUY2FOR99: {
-    code: "BUY2FOR99",
-    title: "Buy Any 2 for ₹99",
-    description: "Get any 2 items in your cart for a flat ₹99.",
+  BUY2FOR100: {
+    code: "BUY2FOR100",
+    title: "Buy 2 for $100",
+    description: "Get any 2 items in your cart for $100.",
     minItems: 2,
-    bundlePrice: 99,
+    bundlePrice: 100,
   },
-  BUY3FOR149: {
-    code: "BUY3FOR149",
-    title: "Buy Any 3 for ₹149",
-    description: "Get any 3 items in your cart for a flat ₹149.",
+  BUY3FOR280: {
+    code: "BUY3FOR280",
+    title: "Buy 3 for $280",
+    description: "Get any 3 items in your cart for $280.",
     minItems: 3,
-    bundlePrice: 149,
+    bundlePrice: 280,
   },
 };
 
 /**
- * Extracts active cart line items and computes subtotal, coupon discount, and final total.
+ * Computes cart items, subtotal, coupon eligibility/discount, and final payable total.
  */
 export function calculateCartTotals(allProducts = [], cartItems = {}, promoCode = "") {
   const items = [];
@@ -73,7 +73,7 @@ export function calculateCartTotals(allProducts = [], cartItems = {}, promoCode 
       appliedCoupon: null,
       discount: 0,
       finalTotal: subtotal,
-      couponError: "Invalid promo code. Try BUY2FOR99 or BUY3FOR149.",
+      couponError: "Invalid promo code. Try BUY2FOR100 or BUY3FOR280.",
     };
   }
 
@@ -86,11 +86,11 @@ export function calculateCartTotals(allProducts = [], cartItems = {}, promoCode 
       appliedCoupon: null,
       discount: 0,
       finalTotal: subtotal,
-      couponError: `Add ${needed} more item${needed > 1 ? "s" : ""} to apply ${coupon.code} (${coupon.title}).`,
+      couponError: `Cannot apply ${coupon.code}: you don't have enough items in your cart. Add ${needed} more item${needed > 1 ? "s" : ""} to qualify (${coupon.title}).`,
     };
   }
 
-  // Apply bundle price to the highest-priced eligible items so the shopper gets the best savings
+  // Apply bundle cap to the highest-priced eligible items without ever increasing the price
   const sortedDesc = unitPrices.slice().sort((a, b) => b - a);
   const bundleOriginalSum = sortedDesc
     .slice(0, coupon.minItems)
@@ -128,6 +128,7 @@ function escapeHtml(text) {
 export function buildReceiptHtml({
   orderId,
   issuedAt,
+  paymentMethod = "QR Code Scanner (Preview)",
   items,
   subtotal,
   appliedCoupon,
@@ -140,8 +141,8 @@ export function buildReceiptHtml({
       <tr>
         <td>${escapeHtml(item.name)}</td>
         <td style="text-align:center;">${item.quantity}</td>
-        <td style="text-align:right;">₹${item.unitPrice.toFixed(2)}</td>
-        <td style="text-align:right;">₹${item.lineTotal.toFixed(2)}</td>
+        <td style="text-align:right;">$${item.unitPrice.toFixed(2)}</td>
+        <td style="text-align:right;">$${item.lineTotal.toFixed(2)}</td>
       </tr>`
     )
     .join("");
@@ -150,7 +151,7 @@ export function buildReceiptHtml({
     ? `
       <tr class="discount-row">
         <td colspan="3">Coupon (${escapeHtml(appliedCoupon.code)} — ${escapeHtml(appliedCoupon.title)})</td>
-        <td style="text-align:right;">-₹${discount.toFixed(2)}</td>
+        <td style="text-align:right;">-$${discount.toFixed(2)}</td>
       </tr>`
     : "";
 
@@ -186,7 +187,7 @@ export function buildReceiptHtml({
       <div class="meta">
         <div><strong>Order ID:</strong> ${escapeHtml(orderId)}</div>
         <div><strong>Date:</strong> ${escapeHtml(issuedAt)}</div>
-        <div><strong>Payment:</strong> UPI QR Scanner (Preview)</div>
+        <div><strong>Payment:</strong> ${escapeHtml(paymentMethod)}</div>
       </div>
     </div>
 
@@ -206,14 +207,14 @@ export function buildReceiptHtml({
     </table>
 
     <div class="totals">
-      <div class="total-line"><span>Subtotal</span><span>₹${subtotal.toFixed(2)}</span></div>
+      <div class="total-line"><span>Subtotal</span><span>$${subtotal.toFixed(2)}</span></div>
       <div class="total-line"><span>Shipping Fee</span><span>Free</span></div>
       ${
         appliedCoupon
-          ? `<div class="total-line" style="color:#1e7e34;"><span>Coupon Discount (${escapeHtml(appliedCoupon.code)})</span><span>-₹${discount.toFixed(2)}</span></div>`
+          ? `<div class="total-line" style="color:#1e7e34;"><span>Coupon Discount (${escapeHtml(appliedCoupon.code)})</span><span>-$${discount.toFixed(2)}</span></div>`
           : ""
       }
-      <div class="total-line total-final"><span>Total Payable</span><span>₹${finalTotal.toFixed(2)}</span></div>
+      <div class="total-line total-final"><span>Total Payable</span><span>$${finalTotal.toFixed(2)}</span></div>
     </div>
 
     <div class="footer">

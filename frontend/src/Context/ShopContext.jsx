@@ -16,6 +16,7 @@ const getDefaultCart = () => {
 const ShopContextProvider = (props) => {
   const [productList, setProductList] = useState(all_product); // starts with local
   const [cartItems, setCartItems] = useState(getDefaultCart());
+  const [appliedPromoCode, setAppliedPromoCode] = useState("");
 
   useEffect(() => {
     fetch(`${API_BASE_URL}/allproducts`)
@@ -98,6 +99,8 @@ const ShopContextProvider = (props) => {
     cartItems,
     addToCart,
     removeFromCart,
+    appliedPromoCode,
+    setAppliedPromoCode,
   };
 
   return (

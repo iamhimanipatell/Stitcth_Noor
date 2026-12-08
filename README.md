@@ -19,10 +19,10 @@ A full-stack MERN fashion e-commerce web application featuring an **AI Fashion S
 - **Storefront & Shopping Cart**
   - Browse Men, Women, and Kids collections, product detail pages with size selection, and live cart management.
 - **Bundle Promo Coupons**
-  - **`BUY2FOR99`** — Buy any 2 items for a flat ₹99.
-  - **`BUY3FOR149`** — Buy any 3 items for a flat ₹149.
-- **UPI QR Payment Scanner & Downloadable Receipt**
-  - Proceeding to checkout opens a **Scan & Pay** UPI QR preview modal displaying the itemized cart total, applied coupon savings, and a **Download Receipt** (`.html`) / **Print / Save PDF** option generated from live cart data.
+  - **`BUY2FOR100`** — Buy any 2 items for $100.
+  - **`BUY3FOR280`** — Buy any 3 items for $280.
+- **Checkout Page, Payment Scanner & Downloadable Receipt**
+  - Proceeding to checkout opens the dedicated `/checkout` page with selectable payment options (defaulting to a static **QR Scanner / UPI** preview), visible clickable coupons, itemized cart totals, and a **Download Receipt** (`.html`) / **Print / Save PDF** option generated from live cart data.
 - **Admin Dashboard (`admin/`)**
   - React + Vite panel for adding, listing, and removing store products.
 
