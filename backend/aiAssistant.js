@@ -680,6 +680,344 @@ function parseAndValidateLLMJson(rawText, products) {
   return {
     reply: parsed.reply.trim(),
     recommendations: validProducts,
+    detectedAttributes: sanitizeDetectedAttributes(parsed.detectedAttributes),
+  };
+}
+
+function sanitizeDetectedAttributes(attrs) {
+  if (!attrs || typeof attrs !== "object") return null;
+  const fields = ["garment", "color", "category", "style", "pattern", "tone"];
+  const clean = {};
+  for (const key of fields) {
+    const val = attrs[key];
+    if (typeof val === "string" && val.trim() && val.trim().toLowerCase() !== "null") {
+      clean[key] = val.trim();
+    }
+  }
+  return Object.keys(clean).length > 0 ? clean : null;
+}
+
+/**
+ * Multimodal Vision LLM recommendation (Gemini Vision or OpenAI Vision)
+ * extracting garment type, color, vibe/style, and pattern from an uploaded outfit photo.
+ */
+async function tryVisionLLMRecommendation({
+  imageBuffer,
+  mimeType,
+  note,
+  selectedCategory = null,
+  products,
+}) {
+  const geminiKey = process.env.GEMINI_API_KEY;
+  const openaiKey = process.env.OPENAI_API_KEY;
+
+  if (!geminiKey && !openaiKey) {
+    return null;
+  }
+
+  const catalogSummary = products.map((p) => ({
+    id: p.id,
+    name: p.name,
+    category: p.category,
+    price: p.new_price,
+    old_price: p.old_price,
+  }));
+
+  const base64Image = imageBuffer.toString("base64");
+  const userNote = note && String(note).trim() ? `User note: "${String(note).trim()}"` : "No extra text note provided.";
+
+  const categoryHint = selectedCategory
+    ? `Required audience category: "${selectedCategory}". ALL recommendedIds MUST have category "${selectedCategory}".`
+    : "CRITICAL: Detect whether the person/garment in the photo is for men, women, or kid, and ONLY return items from that single matching category. Never mix men's and women's items.";
+
+  const systemPrompt = [
+    "You are the Multimodal Visual Fashion Stylist for STITCH NOOR.",
+    "Analyze the uploaded outfit photo to identify garment type, primary color, style/vibe, pattern, and target category (women/men/kid).",
+    categoryHint,
+    "Recommend ONLY matching products that exist in the provided catalog JSON. Never invent product names, IDs, or prices.",
+    "Return ONLY valid JSON with exact keys:",
+    '{"detectedAttributes": {"garment": "...", "color": "...", "category": "women|men|kid", "style": "...", "pattern": "..."}, "reply": "Similar matches from STITCH NOOR:", "recommendedIds": [1, 2, 3]}',
+    "Choose 1 to 4 matching product IDs from the catalog.",
+    `Catalog: ${JSON.stringify(catalogSummary)}`,
+  ].join("\n");
+
+  if (geminiKey) {
+    const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: mimeType || "image/jpeg",
+                    data: base64Image,
+                  },
+                },
+                { text: `Find similar STITCH NOOR outfits for this photo. ${userNote}` },
+              ],
+            },
+          ],
+          generationConfig: {
+            temperature: 0.3,
+            responseMimeType: "application/json",
+          },
+        }),
+      }
+    );
+
+    if (!res.ok) {
+      throw new Error(`Gemini Vision API responded with ${res.status}`);
+    }
+
+    const data = await res.json();
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    return parseAndValidateLLMJson(rawText, products);
+  }
+
+  if (openaiKey) {
+    const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${openaiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.3,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: systemPrompt },
+          {
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: `Find similar STITCH NOOR outfits for this photo. ${userNote}`,
+              },
+              {
+                type: "image_url",
+                image_url: {
+                  url: `data:${mimeType || "image/jpeg"};base64,${base64Image}`,
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    });
+
+    if (!res.ok) {
+      throw new Error(`OpenAI Vision API responded with ${res.status}`);
+    }
+
+    const data = await res.json();
+    const rawText = data?.choices?.[0]?.message?.content;
+    return parseAndValidateLLMJson(rawText, products);
+  }
+
+  return null;
+}
+
+/**
+ * Computes a deterministic integer hash from raw image bytes for tie-breaking
+ * when multiple catalog items share identical visual relevance scores.
+ */
+function hashImageBytes(buffer) {
+  let hash = 2166136261;
+  const step = Math.max(1, Math.floor(buffer.length / 256));
+  for (let i = 0; i < buffer.length; i += step) {
+    hash ^= buffer[i];
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+/**
+ * Ranks catalog items using real pixel-extracted visual features + optional user note
+ * (never uses the local file name).
+ */
+function rankByVisualFeatures(
+  catalog,
+  { visualFeatures = null, note = "", selectedCategory = null, imageBuffer }
+) {
+  const noteIntent = extractIntent(String(note || ""), []);
+  const explicitCategory = noteIntent.category || normalizeCategory(selectedCategory);
+  let pool = catalog.slice();
+
+  if (explicitCategory) {
+    const catPool = pool.filter((p) => p.category === explicitCategory);
+    if (catPool.length > 0) pool = catPool;
+  }
+  if (noteIntent.maxBudget !== null) {
+    const underBudget = pool.filter((p) => p.new_price <= noteIntent.maxBudget);
+    if (underBudget.length > 0) pool = underBudget;
+  }
+
+  const pixelColors = Array.isArray(visualFeatures?.colors)
+    ? visualFeatures.colors.map((c) => String(c).toLowerCase())
+    : [];
+  const brightness = String(visualFeatures?.brightness || "").toLowerCase();
+  const byteHash = hashImageBytes(imageBuffer);
+
+  const scored = pool.map((product) => {
+    const nameLower = product.name.toLowerCase();
+    let score = 0;
+
+    // Match pixel-extracted dominant and secondary colors
+    pixelColors.forEach((color, idx) => {
+      if (nameLower.includes(color)) {
+        score += idx === 0 ? 16 : 9;
+      }
+      if (color === "blue" && nameLower.includes("denim")) {
+        score += 12;
+      }
+      if (color === "beige" && (nameLower.includes("off-white") || nameLower.includes("pearl"))) {
+        score += 8;
+      }
+      if (color === "red" && nameLower.includes("coral")) {
+        score += 8;
+      }
+      if (color === "pink" && nameLower.includes("coral")) {
+        score += 7;
+      }
+    });
+
+    // Brightness / tone cues
+    if (brightness === "dark" && /(black|jacket|bodysuit|street|bomber|red wine)/i.test(nameLower)) {
+      score += 6;
+    } else if (brightness === "light" && /(white|beige|yellow|pearl|dreamy)/i.test(nameLower)) {
+      score += 6;
+    }
+
+    // Optional user note cues
+    for (const occ of noteIntent.occasions) {
+      for (const term of OCCASION_SYNONYMS[occ] || []) {
+        if (nameLower.includes(term)) score += 6;
+      }
+    }
+    for (const color of noteIntent.colors) {
+      if (nameLower.includes(color)) score += 12;
+    }
+    for (const garment of noteIntent.garments) {
+      if (nameLower.includes(garment)) score += 12;
+    }
+    for (const token of noteIntent.tokens) {
+      if (nameLower.includes(token)) score += 4;
+    }
+
+    // Deterministic per-image tie-breaker so distinct photos surface varied matching items
+    const tieSpread = ((byteHash ^ (product.id * 2654435761)) >>> 0) % 5;
+    return { product, score, tieSpread };
+  });
+
+  scored.sort((a, b) => b.score - a.score || b.tieSpread - a.tieSpread || a.product.id - b.product.id);
+
+  // Never mix men, women, and kid items in the same visual search result
+  const primaryCategory = explicitCategory || scored[0]?.product?.category;
+  const sameCategory = primaryCategory
+    ? scored.filter((entry) => entry.product.category === primaryCategory)
+    : scored;
+
+  return sameCategory.slice(0, 4).map((entry) => entry.product);
+}
+
+function normalizeCategory(value) {
+  const cat = String(value || "").toLowerCase().trim();
+  if (cat === "women" || cat === "men" || cat === "kid") return cat;
+  return null;
+}
+
+/**
+ * Multimodal "Shop the Look" visual search entry point.
+ */
+async function generateVisualSearchResponse({
+  imageBuffer,
+  mimeType,
+  note = "",
+  selectedCategory = null,
+  visualFeatures = null,
+  dbProducts = [],
+  clientProducts = [],
+}) {
+  const catalog = mergeProductCatalog(dbProducts, clientProducts);
+  const noteCategory = extractIntent(String(note || ""), []).category;
+  const lockedCategory = noteCategory || normalizeCategory(selectedCategory);
+
+  if (!imageBuffer || imageBuffer.length === 0) {
+    return {
+      reply: "Please upload an outfit photo to search for similar styles.",
+      recommendations: [],
+      detectedAttributes: null,
+      mode: "error",
+    };
+  }
+
+  try {
+    const visionResult = await tryVisionLLMRecommendation({
+      imageBuffer,
+      mimeType,
+      note,
+      selectedCategory: lockedCategory,
+      products: catalog,
+    });
+    if (visionResult) {
+      const targetCategory =
+        lockedCategory || normalizeCategory(visionResult.detectedAttributes?.category);
+      const filteredRecs = targetCategory
+        ? visionResult.recommendations.filter((p) => p.category === targetCategory)
+        : visionResult.recommendations;
+
+      const recommendations =
+        filteredRecs.length > 0
+          ? filteredRecs
+          : rankByVisualFeatures(catalog, {
+              visualFeatures: {
+                colors: visionResult.detectedAttributes?.color
+                  ? [visionResult.detectedAttributes.color]
+                  : [],
+              },
+              note,
+              selectedCategory: targetCategory,
+              imageBuffer,
+            });
+
+      return {
+        reply: "Similar matches from STITCH NOOR:",
+        recommendations,
+        detectedAttributes: visionResult.detectedAttributes,
+        mode: "vision-llm",
+      };
+    }
+  } catch (err) {
+    console.warn("Visual search Vision LLM fallback triggered:", err.message);
+  }
+
+  const recommendations = rankByVisualFeatures(catalog, {
+    visualFeatures,
+    note,
+    selectedCategory: lockedCategory,
+    imageBuffer,
+  });
+
+  const detectedAttributes = sanitizeDetectedAttributes({
+    color: Array.isArray(visualFeatures?.colors) ? visualFeatures.colors[0] || "" : "",
+    tone: visualFeatures?.brightness || "",
+    category: lockedCategory || "",
+  });
+
+  return {
+    reply: "Similar matches from STITCH NOOR:",
+    recommendations,
+    detectedAttributes,
+    mode: "vision-pixel",
   };
 }
 
@@ -752,4 +1090,5 @@ module.exports = {
   extractIntent,
   recommendFromCatalog,
   generateFashionResponse,
+  generateVisualSearchResponse,
 };

@@ -9,7 +9,7 @@ const fs = require("fs");
 const path = require("path");
 const cors =  require("cors");
 const { error } = require("console");
-const { generateFashionResponse } = require("./aiAssistant");
+const { generateFashionResponse, generateVisualSearchResponse } = require("./aiAssistant");
 
 // Load backend/.env if present (zero external dependencies)
 const envPath = path.join(__dirname, ".env");
@@ -152,9 +152,17 @@ app.post('/removeproduct', async (req, res)=>{
 
 //Creating API for getting all products
 app.get('/allproducts',async(req,res)=>{
-    let products = await Product.find({});
-    console.log("All Products Fetched");
-    res.send(products);
+    if (mongoose.connection.readyState !== 1) {
+        return res.send([]);
+    }
+    try {
+        let products = await Product.find({}).maxTimeMS(3000);
+        console.log("All Products Fetched");
+        res.send(products);
+    } catch (err) {
+        console.warn("All Products DB warning:", err.message);
+        res.send([]);
+    }
 })
 
 //Schema creating for User Model
@@ -233,19 +241,34 @@ app.post('/login',async (req,res)=>{
 
 //creating endpoint for newcollection data
 app.get('/newcollection', async(req, res)=>{
-    let products = await Product.find({});
-    let newcollection = products.slice(-8);
-    console.log("NewCollection Fetched");
-    res.send(newcollection);
+    if (mongoose.connection.readyState !== 1) {
+        return res.send([]);
+    }
+    try {
+        let products = await Product.find({}).maxTimeMS(3000);
+        let newcollection = products.slice(-8);
+        console.log("NewCollection Fetched");
+        res.send(newcollection);
+    } catch (err) {
+        console.warn("NewCollection DB warning:", err.message);
+        res.send([]);
+    }
 })
 
 //creating endpoint for popular in women section
 app.get('/popularinwomen',async(req,res)=>{
-    let products = await Product.find({category:"women"});
-    
-    let popular_in_women = products.slice(0,4);
-    console.log("Popular in women fetched");
-    res.send(popular_in_women);
+    if (mongoose.connection.readyState !== 1) {
+        return res.send([]);
+    }
+    try {
+        let products = await Product.find({category:"women"}).maxTimeMS(3000);
+        let popular_in_women = products.slice(0,4);
+        console.log("Popular in women fetched");
+        res.send(popular_in_women);
+    } catch (err) {
+        console.warn("Popular in women DB warning:", err.message);
+        res.send([]);
+    }
 })
 
 //creating middleware to fetch user
@@ -284,10 +307,34 @@ app.post('/removefromcart',fetchUser,async (req,res)=>{
     res.send("Removed")
 })
 
+// Helper to safely fetch available DB products without crashing if DB is offline
+async function fetchActiveDbProducts() {
+    try {
+        if (mongoose.connection.readyState === 1) {
+            return await Product.find({ available: { $ne: false } }).maxTimeMS(3000).lean();
+        }
+    } catch (dbErr) {
+        console.warn("AI Assistant DB fetch warning:", dbErr.message);
+    }
+    return [];
+}
+
+const visualUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+        if (file && /^image\/(jpeg|jpg|png|webp|gif|avif)$/i.test(file.mimetype)) {
+            cb(null, true);
+        } else {
+            cb(new Error("Please upload a valid image file (JPG, PNG, WEBP, or GIF)."));
+        }
+    },
+});
+
 // AI Fashion Shopping Assistant endpoint
 app.post('/api/ai-assistant', async (req, res) => {
     try {
-        const { message, history = [], clientProducts = [] } = req.body || {};
+        const { message, history = [], clientProducts = [], selectedCategory = null } = req.body || {};
 
         if (!message || typeof message !== 'string' || !message.trim()) {
             return res.status(400).json({
@@ -296,17 +343,14 @@ app.post('/api/ai-assistant', async (req, res) => {
             });
         }
 
-        let dbProducts = [];
-        try {
-            if (mongoose.connection.readyState === 1) {
-                dbProducts = await Product.find({ available: { $ne: false } }).maxTimeMS(3000).lean();
-            }
-        } catch (dbErr) {
-            console.warn("AI Assistant DB fetch warning:", dbErr.message);
-        }
+        const dbProducts = await fetchActiveDbProducts();
+        const scopedMessage =
+            selectedCategory && !/\b(women|woman|men|man|kid|kids)\b/i.test(message)
+                ? `${message.trim()} for ${selectedCategory}`
+                : message.trim();
 
         const result = await generateFashionResponse({
-            message: message.trim(),
+            message: scopedMessage,
             history: Array.isArray(history) ? history : [],
             dbProducts,
             clientProducts: Array.isArray(clientProducts) ? clientProducts : [],
@@ -326,6 +370,71 @@ app.post('/api/ai-assistant', async (req, res) => {
             error: "Unable to process your styling request right now.",
         });
     }
+});
+
+// Multimodal "Shop the Look" visual search endpoint
+app.post('/api/ai-assistant/visual-search', (req, res) => {
+    visualUpload.single('image')(req, res, async (uploadErr) => {
+        if (uploadErr) {
+            return res.status(400).json({
+                success: false,
+                error: uploadErr.message || "Invalid image upload.",
+            });
+        }
+
+        try {
+            if (!req.file || !req.file.buffer) {
+                return res.status(400).json({
+                    success: false,
+                    error: "Please attach an outfit photo to search.",
+                });
+            }
+
+            let clientProducts = [];
+            if (req.body && typeof req.body.clientProducts === "string") {
+                try {
+                    const parsed = JSON.parse(req.body.clientProducts);
+                    if (Array.isArray(parsed)) clientProducts = parsed;
+                } catch (_) {
+                    clientProducts = [];
+                }
+            }
+
+            let visualFeatures = null;
+            if (req.body && typeof req.body.visualFeatures === "string") {
+                try {
+                    visualFeatures = JSON.parse(req.body.visualFeatures);
+                } catch (_) {
+                    visualFeatures = null;
+                }
+            }
+
+            const dbProducts = await fetchActiveDbProducts();
+            const result = await generateVisualSearchResponse({
+                imageBuffer: req.file.buffer,
+                mimeType: req.file.mimetype,
+                note: req.body?.note || "",
+                selectedCategory: req.body?.selectedCategory || null,
+                visualFeatures,
+                dbProducts,
+                clientProducts,
+            });
+
+            res.json({
+                success: true,
+                reply: result.reply,
+                recommendations: result.recommendations,
+                detectedAttributes: result.detectedAttributes || null,
+                mode: result.mode,
+            });
+        } catch (err) {
+            console.error("Visual Search error:", err);
+            res.status(500).json({
+                success: false,
+                error: "Unable to analyze the uploaded photo right now.",
+            });
+        }
+    });
 });
 
 // Serve React SPA routes when frontend/build exists (single-service deployment)

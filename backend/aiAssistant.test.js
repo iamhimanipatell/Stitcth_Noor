@@ -5,6 +5,7 @@ const {
   extractIntent,
   recommendFromCatalog,
   generateFashionResponse,
+  generateVisualSearchResponse,
 } = require("./aiAssistant");
 
 const SAMPLE_CATALOG = [
@@ -78,4 +79,94 @@ test("uses conversation history for follow-up refinements", () => {
   const res = recommendFromCatalog(SAMPLE_CATALOG, intent, 4);
   assert.equal(res.recommendations.length, 1);
   assert.equal(res.recommendations[0].name, "Basic Beige Co-ord");
+});
+
+test("visual search ignores filenames and matches pixel color features cleanly", async () => {
+  const blackLook = await generateVisualSearchResponse({
+    imageBuffer: Buffer.from("photo-one-bytes"),
+    mimeType: "image/jpeg",
+    visualFeatures: { colors: ["black"], brightness: "dark" },
+    clientProducts: SAMPLE_CATALOG,
+  });
+
+  const blueLook = await generateVisualSearchResponse({
+    imageBuffer: Buffer.from("photo-two-bytes"),
+    mimeType: "image/jpeg",
+    visualFeatures: { colors: ["blue"], brightness: "medium" },
+    clientProducts: SAMPLE_CATALOG,
+  });
+
+  assert.equal(blackLook.mode, "vision-pixel");
+  assert.equal(blackLook.reply, "Similar matches from STITCH NOOR:");
+  assert.equal(blackLook.recommendations[0].name, "Black Dress");
+
+  assert.equal(blueLook.recommendations[0].name, "Formal Shirt In Blue");
+  // Same response never mixes men, women, and kid categories
+  const blueCats = new Set(blueLook.recommendations.map((p) => p.category));
+  assert.equal(blueCats.size, 1);
+
+  const menLocked = await generateVisualSearchResponse({
+    imageBuffer: Buffer.from("photo-one-bytes"),
+    mimeType: "image/jpeg",
+    selectedCategory: "men",
+    visualFeatures: { colors: ["black"], brightness: "dark" },
+    clientProducts: SAMPLE_CATALOG,
+  });
+  assert.ok(menLocked.recommendations.every((p) => p.category === "men"));
+
+  assert.notEqual(
+    blackLook.recommendations.map((p) => p.id).join(","),
+    blueLook.recommendations.map((p) => p.id).join(",")
+  );
+  assert.doesNotMatch(blackLook.reply, /GEMINI_API_KEY|Render|API/i);
+});
+
+test("visual search uses Gemini Vision when GEMINI_API_KEY is set and validates catalog IDs", async () => {
+  const prevKey = process.env.GEMINI_API_KEY;
+  const prevFetch = global.fetch;
+  process.env.GEMINI_API_KEY = "test-gemini-key";
+
+  global.fetch = async () => ({
+    ok: true,
+    json: async () => ({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  detectedAttributes: {
+                    garment: "shirt",
+                    color: "blue",
+                    category: "men",
+                    style: "formal",
+                    pattern: "solid",
+                  },
+                  reply: "Matched shirt.",
+                  recommendedIds: [19, 999999],
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    }),
+  });
+
+  try {
+    const result = await generateVisualSearchResponse({
+      imageBuffer: Buffer.from("fake-png-bytes"),
+      mimeType: "image/png",
+      clientProducts: SAMPLE_CATALOG,
+    });
+
+    assert.equal(result.mode, "vision-llm");
+    assert.equal(result.reply, "Similar matches from STITCH NOOR:");
+    assert.equal(result.recommendations.length, 1);
+    assert.equal(result.recommendations[0].id, 19);
+  } finally {
+    global.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+  }
 });
