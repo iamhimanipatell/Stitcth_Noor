@@ -149,6 +149,133 @@ hr {
   background-color: #333;
 }
 
+.cartitems-discount-row p {
+  color: #1e7e34;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cartitems-total .cartitems-coupon-remove {
+  width: auto;
+  margin-top: 0;
+  padding: 2px 8px;
+  font-size: 11px;
+  background: #fdecea;
+  color: #b71c1c;
+  border-radius: 4px;
+}
+
+.cartitems-total .cartitems-coupon-remove:hover {
+  background: #f9d5d2;
+}
+
+.cartitems-checkout-error {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: #c62828;
+  font-weight: 500;
+}
+
+.cartitems-coupon-success {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: #1e7e34;
+  font-weight: 500;
+}
+
+.cartitems-coupon-error {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: #c62828;
+  font-weight: 500;
+}
+
+.cartitems-offers {
+  margin-top: 18px;
+}
+
+.cartitems-offers-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #444;
+  margin-bottom: 8px;
+}
+
+.cartitems-offers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cartitems-offer-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px dashed #d97d54;
+  border-radius: 8px;
+  background: #fff9f6;
+}
+
+.cartitems-offer-card.is-applied {
+  border-style: solid;
+  border-color: #2e7d32;
+  background: #f2faf3;
+}
+
+.cartitems-offer-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cartitems-offer-code {
+  display: inline-block;
+  width: fit-content;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: #b44e23;
+  background: #fdebe2;
+  padding: 2px 7px;
+  border-radius: 4px;
+}
+
+.cartitems-offer-card.is-applied .cartitems-offer-code {
+  color: #1e7e34;
+  background: #dff3e2;
+}
+
+.cartitems-offer-info strong {
+  font-size: 13.5px;
+  color: #1a1a1a;
+}
+
+.cartitems-offer-info small {
+  font-size: 11.5px;
+  color: #666;
+}
+
+.cartitems-offer-btn {
+  padding: 7px 14px;
+  border: none;
+  border-radius: 6px;
+  background: #1a1a1a;
+  color: #fff;
+  font-family: 'Poppins', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cartitems-offer-card.is-applied .cartitems-offer-btn {
+  background: #2e7d32;
+}
+
 /* Responsive */
 @media (max-width: 768px) {
   .cartitems-format-main,
